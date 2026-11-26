@@ -540,11 +540,12 @@ function InputGACODE(dd::IMAS.dd)
     update_hcd(dd, input_gacode)
 
     # Current profiles — use hasdata to detect directly stored values (vs dynamic expressions)
+    # current densities are signed along the toroidal angle like the plasma current (clockwise from above in GACODE, COCOS 2)
     if IMAS.hasdata(cp1d, :j_ohmic)
-        input_gacode.johm = cp1d.j_ohmic ./ 1e6
+        input_gacode.johm = _b0_fac .* cp1d.j_ohmic ./ 1e6
     end
     if IMAS.hasdata(cp1d, :j_bootstrap)
-        input_gacode.jbs = cp1d.j_bootstrap ./ 1e6
+        input_gacode.jbs = _b0_fac .* cp1d.j_bootstrap ./ 1e6
     end
     # Prefer the dedicated toroidal bootstrap channel, with a guarded fallback:
     # dynamic expression may fail when equilibrium metric coefficients are unavailable.
@@ -552,7 +553,7 @@ function InputGACODE(dd::IMAS.dd)
         try
             jbstor_val = cp1d.j_bootstrap_tor
             if !ismissing(jbstor_val)
-                input_gacode.jbstor = jbstor_val ./ 1e6
+                input_gacode.jbstor = _b0_fac .* jbstor_val ./ 1e6
             end
         catch
             # Leave jbstor as missing when conversion data are unavailable.
@@ -570,7 +571,7 @@ function InputGACODE(dd::IMAS.dd)
             isempty(src.profiles_1d) && continue
             ismissing(src.profiles_1d[1], :j_parallel) && continue
             has_jrf = true
-            jrf_val .+= src.profiles_1d[1].j_parallel ./ 1e6
+            jrf_val .+= _b0_fac .* src.profiles_1d[1].j_parallel ./ 1e6
         end
     end
     has_jrf && (input_gacode.jrf = jrf_val)
@@ -581,7 +582,7 @@ function InputGACODE(dd::IMAS.dd)
         isempty(src.profiles_1d) && continue
         ismissing(src.profiles_1d[1], :j_parallel) && continue
         has_jnb = true
-        jnb_val .+= src.profiles_1d[1].j_parallel ./ 1e6
+        jnb_val .+= _b0_fac .* src.profiles_1d[1].j_parallel ./ 1e6
     end
     has_jnb && (input_gacode.jnb = jnb_val)
 
@@ -854,17 +855,19 @@ function dd!(dd::IMAS.dd, ig::InputGACODE; sources::Union{Symbol,AbstractVector{
             ion.density         = ni
             ion.density_thermal = ni
             ion.temperature     = ti
-            ismissing(ig.vtor) || (ion.rotation_frequency_tor = _b0_fac .* ig.vtor[k, :] ./ ig.rmaj)
+            # a row of zeros is a species without rotation data (e.g. an unmeasured main ion): leave it to the radial force balance
+            (ismissing(ig.vtor) || all(iszero, @view ig.vtor[k, :])) || (ion.rotation_frequency_tor = _b0_fac .* ig.vtor[k, :] ./ ig.rmaj)
             ismissing(ig.vpol) || (ion.velocity.poloidal = ig.vpol[k, :])
         end
     end
 
     # Pressure, current profiles, conductivity — direct storage overrides dynamic expressions
     ismissing(ig.ptot) || (cp1d.pressure = ig.ptot)
-    ismissing(ig.johm)     || (cp1d.j_ohmic              = ig.johm     .* 1e6)
-    ismissing(ig.jbs)      || (cp1d.j_bootstrap           = ig.jbs      .* 1e6)
+    # current densities are signed along the toroidal angle like the plasma current
+    ismissing(ig.johm)     || (cp1d.j_ohmic              = _b0_fac .* ig.johm     .* 1e6)
+    ismissing(ig.jbs)      || (cp1d.j_bootstrap           = _b0_fac .* ig.jbs      .* 1e6)
     if hasproperty(cp1d, :j_bootstrap_tor)
-        ismissing(ig.jbstor) || (setproperty!(cp1d, :j_bootstrap_tor, ig.jbstor .* 1e6))
+        ismissing(ig.jbstor) || (setproperty!(cp1d, :j_bootstrap_tor, _b0_fac .* ig.jbstor .* 1e6))
     end
     ismissing(ig.sigmapar) || (cp1d.conductivity_parallel = ig.sigmapar .* 1e6)
 
@@ -896,12 +899,12 @@ function dd!(dd::IMAS.dd, ig::InputGACODE; sources::Union{Symbol,AbstractVector{
         qi=ismissing(ig.qbeami) ? nothing : ig.qbeami .* E,
         qpart=ismissing(ig.qpar_beam) ? nothing : ig.qpar_beam,
         qmom=ismissing(ig.qmom) ? nothing : _b0_fac .* ig.qmom,
-        jp=ismissing(ig.jnb) ? nothing : ig.jnb .* 1e6)
+        jp=ismissing(ig.jnb) ? nothing : _b0_fac .* ig.jnb .* 1e6)
 
     # EC (index 3): electron RF heating and RF current drive
     make_source!(:ec, "ec";
         qe=ismissing(ig.qrfe) ? nothing : ig.qrfe .* E,
-        jp=ismissing(ig.jrf) ? nothing : ig.jrf .* 1e6)
+        jp=ismissing(ig.jrf) ? nothing : _b0_fac .* ig.jrf .* 1e6)
 
     # IC (index 5): ion RF heating
     make_source!(:ic, "ic";

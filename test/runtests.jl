@@ -242,6 +242,13 @@ end
         ig.w0 =rotation_sign .* abs.(ig.w0)
         ig.vtor = rotation_sign .* abs.(ig.vtor)
         ig.qmom = rotation_sign .* abs.(ig.qmom)
+        # current densities along the plasma current, as profiles_gen writes them
+        rho01 = range(0.0, 1.0, ig.nexp)
+        ig.johm = sign(ig.current) .* (1.0 .- 0.5 .* rho01)
+        ig.jbs = sign(ig.current) .* (0.1 .+ 0.2 .* rho01)
+        ig.jnb = sign(ig.current) .* (0.3 .- 0.2 .* rho01)
+        # species without rotation data (row of zeros, e.g. an unmeasured main ion)
+        ig.vtor[1, :] .= 0.0
 
         dd = IMAS.dd(ig)
         eqt = dd.equilibrium.time_slice[]
@@ -265,9 +272,22 @@ end
         @test GACODE.momentum_flux_sign(:imas, eqt) == 1
         @test_throws ErrorException GACODE.momentum_flux_sign(:cgyro, eqt)
 
+        # current densities stay along the plasma current
+        @test all(sign.(cp1d.j_ohmic) .== ip_sign)
+        @test all(sign.(cp1d.j_bootstrap) .== ip_sign)
+        @test all(sign.(findfirst(:nbi, dd.core_sources.source).profiles_1d[].j_parallel) .== ip_sign)
+
+        # a row of zeros in vtor is not stored as a measured rotation
+        @test !IMAS.hasdata(cp1d.ion[1], :rotation_frequency_tor)
+        @test IMAS.hasdata(cp1d.ion[2], :rotation_frequency_tor)
+
         # write path undoes the read path
         ig2 = GACODE.InputGACODE(dd)
         @test ig2.w0 ≈ ig.w0
         @test ig2.qmom ≈ ig.qmom
+        @test ig2.vtor ≈ ig.vtor
+        @test ig2.johm ≈ ig.johm
+        @test ig2.jbs ≈ ig.jbs
+        @test ig2.jnb ≈ ig.jnb
     end
 end
