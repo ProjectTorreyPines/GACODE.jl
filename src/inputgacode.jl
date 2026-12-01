@@ -518,9 +518,9 @@ function InputGACODE(dd::IMAS.dd)
         if sum(abs.(species[:density_thermal])) > 0
             i += 1
             if IMAS.hasdata(ion, :rotation_frequency_tor)
-                input_gacode.vtor[i, :] = ion.rotation_frequency_tor .* rmaj
+                input_gacode.vtor[i, :] = _b0_fac .* ion.rotation_frequency_tor .* rmaj
             elseif !ismissing(ion.velocity, :toroidal)
-                input_gacode.vtor[i, :] = ion.velocity.toroidal
+                input_gacode.vtor[i, :] = _b0_fac .* ion.velocity.toroidal
             end
             if !ismissing(ion.velocity, :poloidal)
                 input_gacode.vpol[i, :] = ion.velocity.poloidal
@@ -534,16 +534,18 @@ function InputGACODE(dd::IMAS.dd)
     has_any_vpol || (input_gacode.vpol = missing)
 
     input_gacode.z_eff = cp1d.zeff
-    input_gacode.w0 = cp1d.rotation_frequency_tor_sonic
+    # rotation and torque are signed along the toroidal angle, which is clockwise from above in GACODE (COCOS 2)
+    input_gacode.w0 = _b0_fac .* cp1d.rotation_frequency_tor_sonic
 
     update_hcd(dd, input_gacode)
 
     # Current profiles — use hasdata to detect directly stored values (vs dynamic expressions)
+    # current densities are signed along the toroidal angle like the plasma current (clockwise from above in GACODE, COCOS 2)
     if IMAS.hasdata(cp1d, :j_ohmic)
-        input_gacode.johm = cp1d.j_ohmic ./ 1e6
+        input_gacode.johm = _b0_fac .* cp1d.j_ohmic ./ 1e6
     end
     if IMAS.hasdata(cp1d, :j_bootstrap)
-        input_gacode.jbs = cp1d.j_bootstrap ./ 1e6
+        input_gacode.jbs = _b0_fac .* cp1d.j_bootstrap ./ 1e6
     end
     # Prefer the dedicated toroidal bootstrap channel, with a guarded fallback:
     # dynamic expression may fail when equilibrium metric coefficients are unavailable.
@@ -551,7 +553,7 @@ function InputGACODE(dd::IMAS.dd)
         try
             jbstor_val = cp1d.j_bootstrap_tor
             if !ismissing(jbstor_val)
-                input_gacode.jbstor = jbstor_val ./ 1e6
+                input_gacode.jbstor = _b0_fac .* jbstor_val ./ 1e6
             end
         catch
             # Leave jbstor as missing when conversion data are unavailable.
@@ -569,7 +571,7 @@ function InputGACODE(dd::IMAS.dd)
             isempty(src.profiles_1d) && continue
             ismissing(src.profiles_1d[1], :j_parallel) && continue
             has_jrf = true
-            jrf_val .+= src.profiles_1d[1].j_parallel ./ 1e6
+            jrf_val .+= _b0_fac .* src.profiles_1d[1].j_parallel ./ 1e6
         end
     end
     has_jrf && (input_gacode.jrf = jrf_val)
@@ -580,7 +582,7 @@ function InputGACODE(dd::IMAS.dd)
         isempty(src.profiles_1d) && continue
         ismissing(src.profiles_1d[1], :j_parallel) && continue
         has_jnb = true
-        jnb_val .+= src.profiles_1d[1].j_parallel ./ 1e6
+        jnb_val .+= _b0_fac .* src.profiles_1d[1].j_parallel ./ 1e6
     end
     has_jnb && (input_gacode.jnb = jnb_val)
 
@@ -590,6 +592,8 @@ end
 function update_hcd(dd, input_gacode)
     energy_scale = 1e-6
     particle_scale = 1.0
+    # torque is signed along the toroidal angle, which is clockwise from above in GACODE (COCOS 2)
+    momentum_scale = transform_cocos(IMAS.internal_cocos, 2)["TOR"]
     for item in ["qbeame", "qbeami", "qpar_beam", "qmom", "qrfe", "qrfi", "qline", "qbrem", "qsync", "qei", "qpar_wall", "qohme", "qfuse", "qfusi", "qione", "qioni", "qcxi"]
         setproperty!(input_gacode, Symbol(item), missing)
     end
@@ -610,7 +614,7 @@ function update_hcd(dd, input_gacode)
         ismissing(p1d.electrons, :energy) || accumulate!(:qbeame, p1d.electrons.energy .* energy_scale)
         ismissing(p1d, :total_ion_energy) || accumulate!(:qbeami, p1d.total_ion_energy .* energy_scale)
         ismissing(p1d.electrons, :particles) || accumulate!(:qpar_beam, p1d.electrons.particles .* particle_scale)
-        ismissing(p1d, :momentum_tor) || accumulate!(:qmom, p1d.momentum_tor)
+        ismissing(p1d, :momentum_tor) || accumulate!(:qmom, p1d.momentum_tor .* momentum_scale)
     end
 
     # Add sawtooth to beam since is the only source with all channels
@@ -620,7 +624,7 @@ function update_hcd(dd, input_gacode)
         ismissing(p1d.electrons, :energy) || accumulate!(:qbeame, p1d.electrons.energy .* energy_scale)
         ismissing(p1d, :total_ion_energy) || accumulate!(:qbeami, p1d.total_ion_energy .* energy_scale)
         ismissing(p1d.electrons, :particles) || accumulate!(:qpar_beam, p1d.electrons.particles .* particle_scale)
-        ismissing(p1d, :momentum_tor) || accumulate!(:qmom, p1d.momentum_tor)
+        ismissing(p1d, :momentum_tor) || accumulate!(:qmom, p1d.momentum_tor .* momentum_scale)
     end
 
     for sid in [:ic, :ec, :lh]
@@ -807,7 +811,8 @@ function dd!(dd::IMAS.dd, ig::InputGACODE; sources::Union{Symbol,AbstractVector{
     cp1d.electrons.density_thermal = ig.ne .* 1e19
     cp1d.electrons.temperature     = ig.te .* 1e3    # keV → eV
     ismissing(ig.z_eff) || (cp1d.zeff = ig.z_eff)
-    ismissing(ig.w0)    || (cp1d.rotation_frequency_tor_sonic = ig.w0)
+    # rotation and torque are signed along the toroidal angle, which is clockwise from above in GACODE (COCOS 2)
+    ismissing(ig.w0)    || (cp1d.rotation_frequency_tor_sonic = _b0_fac .* ig.w0)
 
     # Core profiles — ions: two-pass merge so thermal+fast rows of the same species
     # share one IMAS ion entry (matching OMFIT to_omas behavior).
@@ -850,17 +855,19 @@ function dd!(dd::IMAS.dd, ig::InputGACODE; sources::Union{Symbol,AbstractVector{
             ion.density         = ni
             ion.density_thermal = ni
             ion.temperature     = ti
-            ismissing(ig.vtor) || (ion.rotation_frequency_tor = ig.vtor[k, :] ./ ig.rmaj)
+            # a row of zeros is a species without rotation data (e.g. an unmeasured main ion): leave it to the radial force balance
+            (ismissing(ig.vtor) || all(iszero, @view ig.vtor[k, :])) || (ion.rotation_frequency_tor = _b0_fac .* ig.vtor[k, :] ./ ig.rmaj)
             ismissing(ig.vpol) || (ion.velocity.poloidal = ig.vpol[k, :])
         end
     end
 
     # Pressure, current profiles, conductivity — direct storage overrides dynamic expressions
     ismissing(ig.ptot) || (cp1d.pressure = ig.ptot)
-    ismissing(ig.johm)     || (cp1d.j_ohmic              = ig.johm     .* 1e6)
-    ismissing(ig.jbs)      || (cp1d.j_bootstrap           = ig.jbs      .* 1e6)
+    # current densities are signed along the toroidal angle like the plasma current
+    ismissing(ig.johm)     || (cp1d.j_ohmic              = _b0_fac .* ig.johm     .* 1e6)
+    ismissing(ig.jbs)      || (cp1d.j_bootstrap           = _b0_fac .* ig.jbs      .* 1e6)
     if hasproperty(cp1d, :j_bootstrap_tor)
-        ismissing(ig.jbstor) || (setproperty!(cp1d, :j_bootstrap_tor, ig.jbstor .* 1e6))
+        ismissing(ig.jbstor) || (setproperty!(cp1d, :j_bootstrap_tor, _b0_fac .* ig.jbstor .* 1e6))
     end
     ismissing(ig.sigmapar) || (cp1d.conductivity_parallel = ig.sigmapar .* 1e6)
 
@@ -891,13 +898,13 @@ function dd!(dd::IMAS.dd, ig::InputGACODE; sources::Union{Symbol,AbstractVector{
         qe=ismissing(ig.qbeame) ? nothing : ig.qbeame .* E,
         qi=ismissing(ig.qbeami) ? nothing : ig.qbeami .* E,
         qpart=ismissing(ig.qpar_beam) ? nothing : ig.qpar_beam,
-        qmom=ismissing(ig.qmom) ? nothing : ig.qmom,
-        jp=ismissing(ig.jnb) ? nothing : ig.jnb .* 1e6)
+        qmom=ismissing(ig.qmom) ? nothing : _b0_fac .* ig.qmom,
+        jp=ismissing(ig.jnb) ? nothing : _b0_fac .* ig.jnb .* 1e6)
 
     # EC (index 3): electron RF heating and RF current drive
     make_source!(:ec, "ec";
         qe=ismissing(ig.qrfe) ? nothing : ig.qrfe .* E,
-        jp=ismissing(ig.jrf) ? nothing : ig.jrf .* 1e6)
+        jp=ismissing(ig.jrf) ? nothing : _b0_fac .* ig.jrf .* 1e6)
 
     # IC (index 5): ion RF heating
     make_source!(:ic, "ic";
