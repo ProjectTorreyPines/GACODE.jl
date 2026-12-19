@@ -167,12 +167,12 @@ function flux_gacode_to_imas(
 
     if :momentum_flux in flux_types
         σ = momentum_flux_sign(momentum_convention, eqt)
-        m1d.momentum_tor.flux = @. σ * gyrobohm_momentum_flux(ne, Te, rhos, a) * (f.STRESS_TOR_i for f in flux_solutions) * vprime_miller
+        m1d.momentum_phi.flux = @. σ * gyrobohm_momentum_flux(ne, Te, rhos, a) * (f.STRESS_TOR_i for f in flux_solutions) * vprime_miller
     end
 
     if :ion_particle_flux in flux_types
         for (kk, ion) in enumerate(cp1d.ion)
-            ion = resize!(m1d.ion, "element[1].a" => ion.element[1].a, "element[1].z_n" => ion.element[1].z_n, "label" => ion.label; wipe=false)
+            ion = resize!(m1d.ion, "element[1].a" => ion.element[1].a, "element[1].z_n" => ion.element[1].z_n, "name" => ion.name; wipe=false)
             ion.particles.flux = gyrobohm_particle_flux.(ne, Te, rhos, a) .* (pick_ion_flux(f.PARTICLE_FLUX_i, kk) for f in flux_solutions) .* vprime_miller
         end
     end
@@ -199,7 +199,7 @@ function sources_to_gyrobohm(dd::IMAS.dd, rho_transport::AbstractVector{<:Real};
     total_source1d = resize!(total_source.profiles_1d; wipe=false)
     IMAS.total_sources!(total_source1d, dd.core_sources, cp1d;
         time0=dd.global_time,
-        fields=[:total_ion_power_inside, :power_inside, :particles_inside, :torque_tor_inside])
+        fields=[:total_ion_power_inside, :power_inside, :particles_inside, :torque_phi_inside])
 
     cs_gridpoints = [argmin_abs(total_source1d.grid.rho_tor_norm, rho_x) for rho_x in rho_transport]
     rho_cp_idxs = [argmin_abs(cp1d.grid.rho_tor_norm, rho_x) for rho_x in rho_transport]
@@ -222,7 +222,7 @@ function sources_to_gyrobohm(dd::IMAS.dd, rho_transport::AbstractVector{<:Real};
     Qi = (total_source1d.total_ion_power_inside[cs_gridpoints]       ./ surface) ./ (gB_energy   .* vprime_miller)
     Ge = (total_source1d.electrons.particles_inside[cs_gridpoints]   ./ surface) ./ (gB_particle .* vprime_miller)
     σ = momentum_flux_sign(momentum_convention, eqt) # ±1, its own inverse
-    Pi = σ .* (total_source1d.torque_tor_inside[cs_gridpoints] ./ surface) ./ (gB_momentum .* vprime_miller)
+    Pi = σ .* (total_source1d.torque_phi_inside[cs_gridpoints] ./ surface) ./ (gB_momentum .* vprime_miller)
 
     return (; Qe, Qi, Ge, Pi)
 end

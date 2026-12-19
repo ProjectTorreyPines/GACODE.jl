@@ -369,10 +369,10 @@ function InputGACODE(dd::IMAS.dd)
     input_gacode.rho = rho
     input_gacode.nexp = length(rho)
 
-    if ismissing(dd.dataset_description.data_entry, :pulse)
+    if ismissing(dd.summary, :pulse)
         input_gacode.shot = 1
     else
-        input_gacode.shot = dd.dataset_description.data_entry.pulse
+        input_gacode.shot = dd.summary.pulse
     end
 
     if iszero(dd.global_time)
@@ -509,7 +509,7 @@ function InputGACODE(dd::IMAS.dd)
         end
     end
 
-    # Second pass: read vtor from ion.rotation_frequency_tor (preferred) or ion.velocity.toroidal
+    # Second pass: read vtor from ion.rotation_frequency_tor (preferred) or ion.velocity.phi
     rmaj = input_gacode.rmaj
     i = 0
     has_any_vpol = false
@@ -519,8 +519,8 @@ function InputGACODE(dd::IMAS.dd)
             i += 1
             if IMAS.hasdata(ion, :rotation_frequency_tor)
                 input_gacode.vtor[i, :] = _b0_fac .* ion.rotation_frequency_tor .* rmaj
-            elseif !ismissing(ion.velocity, :toroidal)
-                input_gacode.vtor[i, :] = _b0_fac .* ion.velocity.toroidal
+            elseif !ismissing(ion.velocity, :phi)
+                input_gacode.vtor[i, :] = _b0_fac .* ion.velocity.phi
             end
             if !ismissing(ion.velocity, :poloidal)
                 input_gacode.vpol[i, :] = ion.velocity.poloidal
@@ -614,7 +614,7 @@ function update_hcd(dd, input_gacode)
         ismissing(p1d.electrons, :energy) || accumulate!(:qbeame, p1d.electrons.energy .* energy_scale)
         ismissing(p1d, :total_ion_energy) || accumulate!(:qbeami, p1d.total_ion_energy .* energy_scale)
         ismissing(p1d.electrons, :particles) || accumulate!(:qpar_beam, p1d.electrons.particles .* particle_scale)
-        ismissing(p1d, :momentum_tor) || accumulate!(:qmom, p1d.momentum_tor .* momentum_scale)
+        ismissing(p1d, :momentum_phi) || accumulate!(:qmom, p1d.momentum_phi .* momentum_scale)
     end
 
     # Add sawtooth to beam since is the only source with all channels
@@ -624,7 +624,7 @@ function update_hcd(dd, input_gacode)
         ismissing(p1d.electrons, :energy) || accumulate!(:qbeame, p1d.electrons.energy .* energy_scale)
         ismissing(p1d, :total_ion_energy) || accumulate!(:qbeami, p1d.total_ion_energy .* energy_scale)
         ismissing(p1d.electrons, :particles) || accumulate!(:qpar_beam, p1d.electrons.particles .* particle_scale)
-        ismissing(p1d, :momentum_tor) || accumulate!(:qmom, p1d.momentum_tor .* momentum_scale)
+        ismissing(p1d, :momentum_phi) || accumulate!(:qmom, p1d.momentum_phi .* momentum_scale)
     end
 
     for sid in [:ic, :ec, :lh]
@@ -765,7 +765,7 @@ function dd!(dd::IMAS.dd, ig::InputGACODE; sources::Union{Symbol,AbstractVector{
     # Global time & dataset description
     t = ismissing(ig.time) ? 0.0 : Float64(ig.time) * 1e-3
     dd.global_time = t
-    ismissing(ig.shot) || (dd.dataset_description.data_entry.pulse = ig.shot)
+    ismissing(ig.shot) || (dd.summary.pulse = ig.shot)
 
     # Vacuum toroidal field
     vtf = dd.equilibrium.vacuum_toroidal_field
@@ -838,7 +838,7 @@ function dd!(dd::IMAS.dd, ig::InputGACODE; sources::Union{Symbol,AbstractVector{
         resize!(ion.element, 1)
         ion.element[1].z_n = ig.z[k]
         ion.element[1].a   = ig.mass[k]
-        ion.label          = ig.name[k]
+        ion.name           = ig.name[k]
 
         ni = ig.ni[k, :] .* 1e19   # 10¹⁹m⁻³ → m⁻³
         ti = ig.ti[k, :] .* 1e3    # keV → eV
@@ -888,7 +888,7 @@ function dd!(dd::IMAS.dd, ig::InputGACODE; sources::Union{Symbol,AbstractVector{
         isnothing(qe)    || (p.electrons.energy    = qe)
         isnothing(qi)    || (p.total_ion_energy     = qi)
         isnothing(qpart) || (p.electrons.particles  = qpart)
-        isnothing(qmom)  || (p.momentum_tor         = qmom)
+        isnothing(qmom)  || (p.momentum_phi         = qmom)
         isnothing(jp)    || (p.j_parallel           = jp)
         return src
     end
@@ -993,7 +993,7 @@ Process a single ion species and return species dictionary. Performs verbatim co
 """
 function ion_as_dict(ion::IMAS.core_profiles__profiles_1d___ion)
     return Dict(
-        :label => ion.label,
+        :label => ion.name,
         :z => ion.element[1].z_n,
         :mass => ion.element[1].a,
         :density_thermal => ion.density_thermal,

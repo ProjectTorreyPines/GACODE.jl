@@ -263,7 +263,7 @@ end
             ω = filter(!iszero, ion.rotation_frequency_tor)
             @test all(sign.(ω) .* ip_sign .== co_current)
         end
-        torque = findfirst(:nbi, dd.core_sources.source).profiles_1d[].momentum_tor
+        torque = findfirst(:nbi, dd.core_sources.source).profiles_1d[].momentum_phi
         @test all(sign.(torque) .* ip_sign .== co_current)
 
         # TGLF momentum flux is along the plasma current, NEO along the GACODE (clockwise) toroidal angle
