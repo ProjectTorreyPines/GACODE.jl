@@ -509,7 +509,7 @@ function InputGACODE(dd::IMAS.dd)
         end
     end
 
-    # Second pass: read vtor from ion.rotation_frequency_tor (preferred) or ion.velocity.phi
+    # Second pass: read vtor from ion.rotation_frequency_tor (preferred) or ion.velocity.toroidal
     rmaj = input_gacode.rmaj
     i = 0
     has_any_vpol = false
@@ -519,8 +519,8 @@ function InputGACODE(dd::IMAS.dd)
             i += 1
             if IMAS.hasdata(ion, :rotation_frequency_tor)
                 input_gacode.vtor[i, :] = _b0_fac .* ion.rotation_frequency_tor .* rmaj
-            elseif !ismissing(ion.velocity, :phi)
-                input_gacode.vtor[i, :] = _b0_fac .* ion.velocity.phi
+            elseif !ismissing(ion.velocity, :toroidal)
+                input_gacode.vtor[i, :] = _b0_fac .* ion.velocity.toroidal
             end
             if !ismissing(ion.velocity, :poloidal)
                 input_gacode.vpol[i, :] = ion.velocity.poloidal
