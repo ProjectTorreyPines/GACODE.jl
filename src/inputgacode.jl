@@ -549,9 +549,9 @@ function InputGACODE(dd::IMAS.dd)
     end
     # Prefer the dedicated toroidal bootstrap channel, with a guarded fallback:
     # dynamic expression may fail when equilibrium metric coefficients are unavailable.
-    if hasproperty(cp1d, :j_bootstrap_tor)
+    if hasproperty(cp1d, :j_bootstrap_phi)
         try
-            jbstor_val = cp1d.j_bootstrap_tor
+            jbstor_val = cp1d.j_bootstrap_phi
             if !ismissing(jbstor_val)
                 input_gacode.jbstor = _b0_fac .* jbstor_val ./ 1e6
             end
@@ -866,8 +866,8 @@ function dd!(dd::IMAS.dd, ig::InputGACODE; sources::Union{Symbol,AbstractVector{
     # current densities are signed along the toroidal angle like the plasma current
     ismissing(ig.johm)     || (cp1d.j_ohmic              = _b0_fac .* ig.johm     .* 1e6)
     ismissing(ig.jbs)      || (cp1d.j_bootstrap           = _b0_fac .* ig.jbs      .* 1e6)
-    if hasproperty(cp1d, :j_bootstrap_tor)
-        ismissing(ig.jbstor) || (setproperty!(cp1d, :j_bootstrap_tor, _b0_fac .* ig.jbstor .* 1e6))
+    if hasproperty(cp1d, :j_bootstrap_phi)
+        ismissing(ig.jbstor) || (setproperty!(cp1d, :j_bootstrap_phi, _b0_fac .* ig.jbstor .* 1e6))
     end
     ismissing(ig.sigmapar) || (cp1d.conductivity_parallel = ig.sigmapar .* 1e6)
 

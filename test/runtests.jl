@@ -7,7 +7,7 @@ const ALL_FIELDS = Set(fieldnames(InputGACODE))
 const ALLOWED_IGNORES = Set([:time])
 const HAS_JBSTOR_FIELD = let dd = IMAS.dd()
     cp1d = resize!(dd.core_profiles.profiles_1d)
-    hasproperty(cp1d, :j_bootstrap_tor)
+    hasproperty(cp1d, :j_bootstrap_phi)
 end
 
 is_fast_t(t) = lowercase(strip(string(t), ['[', ']', ' '])) == "fast"
